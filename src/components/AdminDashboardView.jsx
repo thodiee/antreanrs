@@ -4079,6 +4079,27 @@ export default function AdminDashboardView({ hospital, clinics = [], counters = 
 
                   <button
                     type="button"
+                    onClick={() => window.open(`${window.location.protocol}//${window.location.hostname}:8080/beds.php`, '_blank')}
+                    className="btn-primary"
+                    style={{
+                      background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)',
+                      color: 'white',
+                      padding: '0.75rem 1.25rem',
+                      borderRadius: '10px',
+                      fontWeight: '800',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      boxShadow: '0 4px 12px rgba(37, 99, 235, 0.25)',
+                      cursor: 'pointer'
+                    }}
+                    title="Buka tampilan versi PHP untuk Smart TV lawas (port 8080)"
+                  >
+                    <ExternalLink size={17} /> Buka Display Versi PHP (Smart TV)
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={handleOpenAddBed}
                     className="btn-primary"
                     style={{

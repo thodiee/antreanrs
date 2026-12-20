@@ -333,7 +333,8 @@ export default function App() {
     if (data.hospital?.logo) {
       const favicon = document.querySelector("link[rel*='icon']");
       if (favicon) {
-        favicon.href = data.hospital.logo;
+        favicon.type = 'image/png';
+        favicon.href = `/api/favicon?v=${data.hospital.logo.length}`;
       }
     }
   }, [data.hospital?.name, data.hospital?.logo]);

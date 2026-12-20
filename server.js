@@ -1145,6 +1145,23 @@ async function getAllBeds() {
 }
 
 // REST API Endpoints for Hospital Bed Management (Tempat Tidur)
+app.get('/api/favicon', async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT logo FROM hospitals LIMIT 1');
+    const logo = rows && rows[0] ? rows[0].logo : '';
+    const match = typeof logo === 'string' && logo.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+    if (match) {
+      const buf = Buffer.from(match[2], 'base64');
+      res.setHeader('Content-Type', match[1]);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.send(buf);
+    }
+    return res.status(404).end();
+  } catch (err) {
+    return res.status(500).end();
+  }
+});
+
 app.get('/api/beds', async (req, res) => {
   try {
     const beds = await getAllBeds();

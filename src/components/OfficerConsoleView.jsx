@@ -280,7 +280,13 @@ export default function OfficerConsoleView({ clinics = [], counters = [], ticket
           <input
             type="text"
             value={officerName}
-            onChange={(e) => handleOfficerNameChange(e.target.value)}
+            readOnly
+            disabled
+            style={{
+              backgroundColor: '#f8fafc',
+              color: '#334155',
+              cursor: 'not-allowed'
+            }}
             placeholder="Masukkan nama Anda"
           />
         </div>
@@ -288,7 +294,7 @@ export default function OfficerConsoleView({ clinics = [], counters = [], ticket
         <div className="counter-selector">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <label style={{ fontSize: '0.85rem', fontWeight: '700', color: '#475569' }}>3. Nomor Loket Pemanggil</label>
-            <span style={{ fontSize: '0.7rem', color: '#15803d', background: '#dcfce7', padding: '1px 6px', borderRadius: '4px', fontWeight: '700' }}>Hanya Angka</span>
+            <span style={{ fontSize: '0.7rem', color: '#64748b', background: '#f1f5f9', padding: '1px 6px', borderRadius: '4px', fontWeight: '700' }}>Terkunci</span>
           </div>
           <div style={{
             display: 'flex',
@@ -296,12 +302,12 @@ export default function OfficerConsoleView({ clinics = [], counters = [], ticket
             border: '1px solid #cbd5e1',
             borderRadius: '8px',
             overflow: 'hidden',
-            background: '#ffffff',
+            background: '#f8fafc',
             marginTop: '4px'
           }}>
             <span style={{
               padding: '7px 12px',
-              background: '#f8fafc',
+              background: '#f1f5f9',
               color: '#475569',
               fontWeight: '800',
               fontSize: '0.88rem',
@@ -315,7 +321,8 @@ export default function OfficerConsoleView({ clinics = [], counters = [], ticket
               min="1"
               max="999"
               value={counterNum}
-              onChange={(e) => handleCounterNumChange(e.target.value)}
+              readOnly
+              disabled
               style={{
                 flex: 1,
                 padding: '7px 10px',
@@ -324,7 +331,9 @@ export default function OfficerConsoleView({ clinics = [], counters = [], ticket
                 fontWeight: '800',
                 color: '#15803d',
                 fontSize: '1rem',
-                textAlign: 'center'
+                textAlign: 'center',
+                backgroundColor: '#f8fafc',
+                cursor: 'not-allowed'
               }}
               placeholder="1"
             />
