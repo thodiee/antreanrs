@@ -7,12 +7,8 @@
  *
  * Parameter URL opsional:
  * - ?interval=30  : Detik auto-refresh data dari server (default: 30, 0 = nonaktif)
+ * - ?favicon=1    : Mengembalikan logo RS dalam bentuk PNG 64x64 untuk favicon
  */
-
-header('Content-Type: text/html; charset=UTF-8');
-header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
-header('Pragma: no-cache');
-header('Expires: 0');
 
 date_default_timezone_set('Asia/Jakarta');
 
@@ -139,6 +135,10 @@ try {
         $beds = $stmtBeds->fetchAll();
     }
 } catch (Exception $e) {
+    if (isset($_GET['favicon'])) {
+        http_response_code(404);
+        exit;
+    }
     $apiPort = !empty($env['PORT']) ? $env['PORT'] : '3001';
     $ctx = stream_context_create(array('http' => array('timeout' => 3)));
     $apiResp = @file_get_contents('http://127.0.0.1:' . $apiPort . '/api/beds', false, $ctx);
@@ -153,6 +153,11 @@ try {
         $dataError = 'Koneksi database gagal: ' . $e->getMessage();
     }
 }
+
+header('Content-Type: text/html; charset=UTF-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
+header('Expires: 0');
 
 // ---------------------------------------------------------------------------
 // 3. Hitung KPI Total & Durasi Animasi (sama persis dengan BedDisplayView.jsx)
@@ -234,7 +239,6 @@ function renderBedCardHtml($bed) {
     <div class="bed-card <?php echo $isFull ? 'bed-card-full' : ''; ?>">
       <div class="bed-card-inner">
         <div>
-          <!-- Header Badges -->
           <div class="card-badges">
             <span class="class-badge" style="background-color: <?php echo $badge['bg']; ?>; border: 1.5px solid <?php echo $badge['border']; ?>; color: <?php echo $badge['text']; ?>;">
               <span class="class-dot" style="background-color: <?php echo $badge['dot']; ?>;"></span>
@@ -254,12 +258,10 @@ function renderBedCardHtml($bed) {
             <div style="clear: both;"></div>
           </div>
 
-          <!-- Room Name -->
           <h3 class="room-name" title="<?php echo h($roomName); ?>">
             <?php echo h($roomName); ?>
           </h3>
 
-          <!-- Visual Progress Bar -->
           <div style="margin-bottom: 10px;">
             <div class="room-bor-row">
               <span>Tingkat Keterisian (BOR)</span>
@@ -271,7 +273,6 @@ function renderBedCardHtml($bed) {
             </div>
           </div>
 
-          <!-- 3 Metric Boxes -->
           <div class="metric-box" style="background-color: #f0f9ff; border: 1.5px solid #bae6fd;">
             <div class="metric-title" style="color: #0369a1;">KAPASITAS</div>
             <div class="metric-val-row">
@@ -302,7 +303,6 @@ function renderBedCardHtml($bed) {
           </div>
         </div>
 
-        <!-- Card Bottom Status Strip -->
         <div class="status-strip" style="background-color: <?php echo $isFull ? '#fef2f2' : '#f0fdf4'; ?>; border: 1.5px solid <?php echo $isFull ? '#fecaca' : '#bbf7d0'; ?>; color: <?php echo $isFull ? '#b91c1c' : '#15803d'; ?>;">
           <?php if ($isFull): ?>
             &#9888; KAMAR PENUH (0 TT)
@@ -350,12 +350,8 @@ $nowTs = time();
     -webkit-user-select: none;
     user-select: none;
   }
-  table {
-    border-collapse: separate;
-  }
-  a {
-    text-decoration: none;
-  }
+  table { border-collapse: separate; }
+  a { text-decoration: none; }
 
   .app-shell {
     width: 100%;
@@ -366,7 +362,6 @@ $nowTs = time();
     position: relative;
   }
 
-  /* 1. TOP HEADER BAR */
   .header-bar {
     width: 100%;
     background-color: #ffffff;
@@ -376,10 +371,7 @@ $nowTs = time();
     position: relative;
     z-index: 50;
   }
-  .header-table {
-    width: 100%;
-    border-collapse: collapse;
-  }
+  .header-table { width: 100%; border-collapse: collapse; }
   .logo-box {
     width: 52px;
     height: 52px;
@@ -435,12 +427,7 @@ $nowTs = time();
     margin-right: 4px;
     vertical-align: middle;
   }
-  .hosp-sub {
-    font-size: 13px;
-    color: #64748b;
-    margin-top: 3px;
-    font-weight: 500;
-  }
+  .hosp-sub { font-size: 13px; color: #64748b; margin-top: 3px; font-weight: 500; }
 
   .igd-pill {
     display: inline-block;
@@ -478,11 +465,7 @@ $nowTs = time();
     letter-spacing: 0.03em;
     font-family: 'Courier New', Courier, monospace;
   }
-  .clock-date {
-    font-size: 11px;
-    color: #64748b;
-    font-weight: 600;
-  }
+  .clock-date { font-size: 11px; color: #64748b; font-weight: 600; }
   .ctrl-btn {
     display: inline-block;
     background-color: #ffffff;
@@ -509,62 +492,17 @@ $nowTs = time();
     color: #b45309;
   }
 
-  /* 2. KPI SUMMARY CARDS */
-  .kpi-section {
-    padding: 10px 20px 6px 20px;
-  }
-  .kpi-table {
-    width: 100%;
-    table-layout: fixed;
-    border-spacing: 12px 0;
-  }
-  .kpi-card {
-    border-radius: 16px;
-    padding: 16px 18px;
-    vertical-align: top;
-  }
-  .kpi-label {
-    font-size: 12px;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    margin-bottom: 6px;
-  }
-  .kpi-value {
-    font-size: 36px;
-    font-weight: 900;
-    line-height: 1;
-  }
-  .kpi-unit {
-    font-size: 13px;
-    font-weight: 700;
-    margin-left: 4px;
-  }
-  .kpi-desc {
-    font-size: 11.5px;
-    margin-top: 6px;
-    font-weight: 600;
-  }
-  .bor-track {
-    width: 100%;
-    height: 7px;
-    background-color: #e2e8f0;
-    border-radius: 999px;
-    margin-top: 8px;
-    overflow: hidden;
-  }
-  .bor-fill {
-    height: 7px;
-    border-radius: 999px;
-  }
+  .kpi-section { padding: 10px 20px 6px 20px; }
+  .kpi-table { width: 100%; table-layout: fixed; border-spacing: 12px 0; }
+  .kpi-card { border-radius: 16px; padding: 16px 18px; vertical-align: top; }
+  .kpi-label { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px; }
+  .kpi-value { font-size: 36px; font-weight: 900; line-height: 1; }
+  .kpi-unit { font-size: 13px; font-weight: 700; margin-left: 4px; }
+  .kpi-desc { font-size: 11.5px; margin-top: 6px; font-weight: 600; }
+  .bor-track { width: 100%; height: 7px; background-color: #e2e8f0; border-radius: 999px; margin-top: 8px; overflow: hidden; }
+  .bor-fill { height: 7px; border-radius: 999px; }
 
-  /* 3. BED CARDS MARQUEE VIEWPORT */
-  .beds-viewport {
-    padding: 4px 28px 12px 28px;
-    overflow: hidden;
-    position: relative;
-    width: 100%;
-  }
+  .beds-viewport { padding: 4px 28px 12px 28px; overflow: hidden; position: relative; width: 100%; }
   .marquee-track {
     white-space: nowrap;
     width: max-content;
@@ -577,12 +515,7 @@ $nowTs = time();
     -webkit-animation: bedMarqueeScroll <?php echo (float)$scrollDuration; ?>s linear infinite;
     animation: bedMarqueeScroll <?php echo (float)$scrollDuration; ?>s linear infinite;
   }
-  .marquee-set {
-    display: inline-block;
-    vertical-align: top;
-    white-space: nowrap;
-    font-size: 0;
-  }
+  .marquee-set { display: inline-block; vertical-align: top; white-space: nowrap; font-size: 0; }
   .bed-card {
     display: inline-block;
     vertical-align: top;
@@ -603,40 +536,12 @@ $nowTs = time();
     transform: translateY(-4px);
     box-shadow: 0 14px 30px -4px rgba(13, 148, 136, 0.14), 0 4px 10px -2px rgba(15, 23, 42, 0.06);
   }
-  .bed-card-full {
-    border: 2px solid #fecaca;
-    box-shadow: 0 6px 20px rgba(239, 68, 68, 0.08);
-  }
-  .bed-card-full:hover {
-    box-shadow: 0 12px 28px rgba(239, 68, 68, 0.16);
-  }
-  .card-badges {
-    margin-bottom: 10px;
-  }
-  .class-badge {
-    display: inline-block;
-    padding: 5px 12px;
-    border-radius: 10px;
-    font-size: 13px;
-    font-weight: 800;
-    letter-spacing: 0.04em;
-    vertical-align: middle;
-  }
-  .class-dot {
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    margin-right: 4px;
-    vertical-align: middle;
-  }
-  .gender-badge {
-    float: right;
-    font-size: 11.5px;
-    font-weight: 800;
-    padding: 4px 10px;
-    border-radius: 8px;
-  }
+  .bed-card-full { border: 2px solid #fecaca; box-shadow: 0 6px 20px rgba(239, 68, 68, 0.08); }
+  .bed-card-full:hover { box-shadow: 0 12px 28px rgba(239, 68, 68, 0.16); }
+  .card-badges { margin-bottom: 10px; }
+  .class-badge { display: inline-block; padding: 5px 12px; border-radius: 10px; font-size: 13px; font-weight: 800; letter-spacing: 0.04em; vertical-align: middle; }
+  .class-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+  .gender-badge { float: right; font-size: 11.5px; font-weight: 800; padding: 4px 10px; border-radius: 8px; }
   .room-name {
     font-size: 26px;
     font-weight: 900;
@@ -648,52 +553,15 @@ $nowTs = time();
     max-height: 64px;
     overflow: hidden;
   }
-  .room-bor-row {
-    font-size: 12px;
-    color: #64748b;
-    margin-bottom: 4px;
-    font-weight: 700;
-  }
-  .progress-track {
-    width: 100%;
-    height: 8px;
-    background-color: #e2e8f0;
-    border-radius: 999px;
-    overflow: hidden;
-  }
-  .progress-fill {
-    height: 100%;
-    border-radius: 999px;
-  }
-  .metric-box {
-    border-radius: 14px;
-    padding: 7px 12px;
-    text-align: center;
-    margin-bottom: 8px;
-  }
-  .metric-title {
-    font-size: 11px;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-  }
-  .metric-val-row {
-    margin: 1px 0;
-  }
-  .metric-num {
-    font-size: 32px;
-    font-weight: 900;
-    line-height: 1;
-  }
-  .metric-unit {
-    font-size: 13px;
-    font-weight: 800;
-    margin-left: 4px;
-  }
-  .metric-sub {
-    font-size: 10.5px;
-    font-weight: 600;
-  }
+  .room-bor-row { font-size: 12px; color: #64748b; margin-bottom: 4px; font-weight: 700; }
+  .progress-track { width: 100%; height: 8px; background-color: #e2e8f0; border-radius: 999px; overflow: hidden; }
+  .progress-fill { height: 100%; border-radius: 999px; }
+  .metric-box { border-radius: 14px; padding: 7px 12px; text-align: center; margin-bottom: 8px; }
+  .metric-title { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; }
+  .metric-val-row { margin: 1px 0; }
+  .metric-num { font-size: 32px; font-weight: 900; line-height: 1; }
+  .metric-unit { font-size: 13px; font-weight: 800; margin-left: 4px; }
+  .metric-sub { font-size: 10.5px; font-weight: 600; }
   .status-strip {
     padding: 11px 12px;
     border-radius: 12px;
@@ -705,7 +573,6 @@ $nowTs = time();
     margin-top: 4px;
   }
 
-  /* 4. FOOTER RUNNING TEXT */
   .footer-bar {
     position: fixed;
     left: 0;
@@ -717,10 +584,7 @@ $nowTs = time();
     box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.03);
     z-index: 40;
   }
-  .footer-table {
-    width: 100%;
-    border-collapse: collapse;
-  }
+  .footer-table { width: 100%; border-collapse: collapse; }
   .info-tag {
     display: inline-block;
     background-color: #0d9488;
@@ -735,11 +599,7 @@ $nowTs = time();
     box-shadow: 0 2px 6px rgba(13, 148, 136, 0.25);
     white-space: nowrap;
   }
-  .footer-marquee-cell {
-    overflow: hidden;
-    white-space: nowrap;
-    padding-left: 14px;
-  }
+  .footer-marquee-cell { overflow: hidden; white-space: nowrap; padding-left: 14px; }
   .footer-marquee-text {
     display: inline-block;
     font-size: 13.5px;
@@ -749,14 +609,10 @@ $nowTs = time();
     animation: marquee 75s linear infinite;
   }
 
-  /* 5. MODAL INFORMASI RS */
   .modal-backdrop {
     display: none;
     position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
+    top: 0; left: 0; right: 0; bottom: 0;
     background-color: rgba(15, 23, 42, 0.72);
     z-index: 100;
     padding: 24px;
@@ -772,28 +628,10 @@ $nowTs = time();
     box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
     overflow: hidden;
   }
-  .modal-header {
-    padding: 18px 24px;
-    border-bottom: 1px solid #f1f5f9;
-    background-color: #ffffff;
-  }
-  .modal-body {
-    padding: 20px 24px;
-    max-height: 520px;
-    overflow-y: auto;
-    font-size: 13px;
-    color: #475569;
-  }
-  .modal-grid {
-    width: 100%;
-    border-spacing: 8px;
-  }
-  .modal-cell {
-    width: 50%;
-    padding: 12px;
-    border-radius: 12px;
-    vertical-align: top;
-  }
+  .modal-header { padding: 18px 24px; border-bottom: 1px solid #f1f5f9; background-color: #ffffff; }
+  .modal-body { padding: 20px 24px; max-height: 520px; overflow-y: auto; font-size: 13px; color: #475569; }
+  .modal-grid { width: 100%; border-spacing: 8px; }
+  .modal-cell { width: 50%; padding: 12px; border-radius: 12px; vertical-align: top; }
 
   .error-box {
     margin: 12px 28px;
@@ -806,7 +644,6 @@ $nowTs = time();
     font-weight: 700;
   }
 
-  /* KEYFRAMES (Standard + -webkit- untuk Smart TV lawas) */
   @-webkit-keyframes bedMarqueeScroll {
     0% { -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); }
     100% { -webkit-transform: translate3d(-50%, 0, 0); transform: translate3d(-50%, 0, 0); }
@@ -836,7 +673,6 @@ $nowTs = time();
 <body>
 <div class="app-shell">
 
-  <!-- 1. TOP HEADER BAR -->
   <header class="header-bar">
     <table class="header-table">
       <tr>
@@ -897,7 +733,6 @@ $nowTs = time();
     <div class="error-box"><?php echo h($dataError); ?></div>
   <?php endif; ?>
 
-  <!-- 2. KPI SUMMARY CARDS -->
   <section class="kpi-section">
     <table class="kpi-table">
       <tr>
@@ -947,7 +782,6 @@ $nowTs = time();
     </table>
   </section>
 
-  <!-- 3. BED CARDS (5 KARTU BESAR + CONTINUOUS SEAMLESS MARQUEE) -->
   <main id="bedsViewport" class="beds-viewport" onmouseenter="setHoverPause(true)" onmouseleave="setHoverPause(false)">
     <?php if ($bedCount === 0): ?>
       <div style="width: 100%; background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 20px; padding: 48px 32px; text-align: center; color: #64748b;">
@@ -972,7 +806,6 @@ $nowTs = time();
     <?php endif; ?>
   </main>
 
-  <!-- 4. FOOTER RUNNING TEXT -->
   <footer class="footer-bar">
     <table class="footer-table">
       <tr>
@@ -1000,7 +833,6 @@ $nowTs = time();
 
 </div>
 
-<!-- 5. MODAL INFORMASI RS -->
 <div id="infoModal" class="modal-backdrop" onclick="if (event.target === this) toggleInfoModal(false);">
   <div class="modal-box">
     <div class="modal-header">
@@ -1058,7 +890,6 @@ $nowTs = time();
   </div>
 </div>
 
-<!-- ES5-only script agar jalan di semua Smart TV lawas -->
 <script type="text/javascript">
 (function() {
   var isPaused = false;
@@ -1159,4 +990,3 @@ $nowTs = time();
 </script>
 </body>
 </html>
-
