@@ -1761,7 +1761,7 @@ function startMidnightWatcher() {
   }, 15000); // Check every 15 seconds
 }
 
-const PORT = process.env.PORT || 3001;
+const PORT = process.env.PORT || 3000;
 
 // Start Server after MySQL connection is ready
 initDatabase().then(async (dbPool) => {

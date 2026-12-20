@@ -1,11 +1,11 @@
 import { io } from 'socket.io-client';
 
-// In dev or production, connect to relative path or direct port 3001 if on different port
+// In dev or production, connect to relative path or direct port 3000 if on different port
 const getSocketUrl = () => {
-  if (typeof window === 'undefined') return 'http://localhost:3001';
-  // If served via vite dev server on port 3000, Vite proxies /socket.io, but connecting directly to :3001 or window.location.origin ensures reliability
-  if (window.location.port === '3000') {
-    return `${window.location.protocol}//${window.location.hostname}:3001`;
+  if (typeof window === 'undefined') return 'http://localhost:3000';
+  // If served via vite dev server on port 3001, Vite proxies /socket.io, but connecting directly to :3000 or window.location.origin ensures reliability
+  if (window.location.port === '3001') {
+    return `${window.location.protocol}//${window.location.hostname}:3000`;
   }
   return undefined; // Same origin
 };

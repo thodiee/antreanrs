@@ -21,7 +21,7 @@ function loadEnvConfig($envPath) {
         'DB_USER' => 'root',
         'DB_PASSWORD' => '',
         'DB_NAME' => 'antrean_rs',
-        'PORT' => '3001',
+        'PORT' => '3000',
     );
     if (file_exists($envPath) && is_readable($envPath)) {
         $lines = file($envPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
@@ -139,7 +139,7 @@ try {
         http_response_code(404);
         exit;
     }
-    $apiPort = !empty($env['PORT']) ? $env['PORT'] : '3001';
+    $apiPort = !empty($env['PORT']) ? $env['PORT'] : '3000';
     $ctx = stream_context_create(array('http' => array('timeout' => 3)));
     $apiResp = @file_get_contents('http://127.0.0.1:' . $apiPort . '/api/beds', false, $ctx);
     if ($apiResp !== false) {
