@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { LayoutDashboard, Settings, Film, RefreshCw, Download, Plus, Trash2, Check, AlertTriangle, Layers, Users, Clock, Upload, Image, Video, FileVideo, ArrowUp, ArrowDown, Sparkles, Printer, Sliders, Edit2, KeyRound, Shield, ShieldCheck, Ticket, UserCheck, Monitor, Tv, Maximize2, MoveHorizontal, X, ExternalLink, Volume2, Volume1, VolumeX, Building2, Zap, Lightbulb, Megaphone, QrCode, MapPin, Phone, BedDouble, Activity, CheckCircle2, Minus, Search, Filter } from 'lucide-react';
+import { LayoutDashboard, Settings, Film, RefreshCw, Download, Plus, Trash2, Check, AlertTriangle, Layers, Users, Clock, Upload, Image, Video, FileVideo, ArrowUp, ArrowDown, Sparkles, Printer, Sliders, Edit2, KeyRound, Shield, ShieldCheck, Ticket, UserCheck, Monitor, Tv, Maximize2, MoveHorizontal, X, ExternalLink, Volume2, Volume1, VolumeX, Building2, Zap, Lightbulb, Megaphone, QrCode, MapPin, Phone, BedDouble, Activity, CheckCircle2, Minus, Search, Filter, Database, Eye, EyeOff } from 'lucide-react';
 import ThermalTicketModal from './ThermalTicketModal';
 import { parseVideoUrl } from '../utils/videoHelper';
 import { ttsEngine } from '../services/tts';
@@ -143,22 +143,150 @@ export default function AdminDashboardView({ hospital, clinics = [], counters = 
   const [bedFilterClass, setBedFilterClass] = useState('ALL');
   const [bedSearch, setBedSearch] = useState('');
   const [bedSaving, setBedSaving] = useState(false);
+  const [bedConfig, setBedConfig] = useState({
+    source: 'local',
+    dbHost: '',
+    dbPort: '3306',
+    dbName: 'sik',
+    dbUser: '',
+    dbPassword: '',
+    hiddenIds: [],
+  });
+  const [bedConfigSaving, setBedConfigSaving] = useState(false);
+  const [khanzaTesting, setKhanzaTesting] = useState(false);
+  const [khanzaStatus, setKhanzaStatus] = useState(null);
 
   useEffect(() => {
-    if (propBeds && propBeds.length > 0) {
+    if (propBeds && propBeds.length > 0 && bedConfig.source === 'local') {
       setBedsList(propBeds);
     }
   }, [propBeds]);
 
-  const fetchBeds = () => {
-    fetch('/api/beds', { headers: getAuthHeaders() })
+  const fetchBeds = (forceRefresh = false) => {
+    const qs = forceRefresh ? '?includeHidden=1&refresh=1' : '?includeHidden=1';
+    fetch(`/api/beds${qs}`, { headers: getAuthHeaders() })
       .then(res => res.json())
       .then(data => {
         if (data.success && data.beds) {
           setBedsList(data.beds);
         }
+        if (data.warning) {
+          setKhanzaStatus({ type: 'error', message: `Peringatan API Khanza: ${data.warning}` });
+        }
       })
       .catch(err => console.warn('Fetch beds warning:', err));
+  };
+
+  const fetchBedConfig = () => {
+    fetch('/api/beds/config', { headers: getAuthHeaders() })
+      .then(res => res.json())
+      .then(data => {
+        if (data.success && data.config) {
+          setBedConfig({
+            source: data.config.source || 'local',
+            dbHost: data.config.dbHost || '',
+            dbPort: data.config.dbPort || '3306',
+            dbName: data.config.dbName || 'sik',
+            dbUser: data.config.dbUser || '',
+            dbPassword: data.config.dbPassword || '',
+            hiddenIds: Array.isArray(data.config.hiddenIds) ? data.config.hiddenIds : [],
+          });
+        }
+      })
+      .catch(err => console.warn('Fetch bed config warning:', err));
+  };
+
+  useEffect(() => {
+    if (activeTab === 'beds') {
+      fetchBedConfig();
+      fetchBeds();
+    }
+  }, [activeTab]);
+
+  const saveBedConfig = async (nextCfg, successMsg = 'Pengaturan sumber data tempat tidur disimpan.') => {
+    setBedConfigSaving(true);
+    setKhanzaStatus(null);
+    try {
+      const res = await fetch('/api/beds/config', {
+        method: 'PUT',
+        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify(nextCfg),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setBedConfig(data.config);
+        fetchBeds(true);
+        setKhanzaStatus({ type: 'success', message: successMsg });
+      } else {
+        setKhanzaStatus({ type: 'error', message: data.error || 'Gagal menyimpan pengaturan.' });
+      }
+    } catch (err) {
+      setKhanzaStatus({ type: 'error', message: 'Gagal terhubung ke server.' });
+    } finally {
+      setBedConfigSaving(false);
+    }
+  };
+
+  const handleSwitchBedSource = (nextSource) => {
+    if (nextSource === bedConfig.source) return;
+    if (nextSource === 'khanza' && (!bedConfig.dbHost.trim() || !bedConfig.dbName.trim() || !bedConfig.dbUser.trim())) {
+      setBedConfig(prev => ({ ...prev, source: 'khanza' }));
+      setKhanzaStatus({ type: 'error', message: 'Lengkapi Alamat IP, Nama Database, Username, dan Password DB Khanza lalu klik "Simpan & Sinkronkan".' });
+      return;
+    }
+    const nextCfg = { ...bedConfig, source: nextSource };
+    setBedConfig(nextCfg);
+    saveBedConfig(
+      nextCfg,
+      nextSource === 'khanza'
+        ? 'Berhasil beralih ke mode Database SIMRS Khanza.'
+        : 'Berhasil beralih ke mode Database Lokal (Editable).'
+    );
+  };
+
+  const handleTestKhanzaConnection = async () => {
+    setKhanzaTesting(true);
+    setKhanzaStatus(null);
+    try {
+      const res = await fetch('/api/beds/test-khanza', {
+        method: 'POST',
+        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dbHost: bedConfig.dbHost,
+          dbPort: bedConfig.dbPort,
+          dbName: bedConfig.dbName,
+          dbUser: bedConfig.dbUser,
+          dbPassword: bedConfig.dbPassword,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setKhanzaStatus({
+          type: 'success',
+          message: `Koneksi berhasil! Ditemukan ${data.count} ruangan/kelas dari SIMRS Khanza.`,
+        });
+      } else {
+        setKhanzaStatus({ type: 'error', message: data.error || 'Gagal terhubung ke API Khanza.' });
+      }
+    } catch (err) {
+      setKhanzaStatus({ type: 'error', message: 'Gagal menghubungi server untuk tes koneksi.' });
+    } finally {
+      setKhanzaTesting(false);
+    }
+  };
+
+  const handleToggleBedHidden = (bedId) => {
+    const idStr = String(bedId);
+    const exists = bedConfig.hiddenIds.includes(idStr);
+    const nextHiddenIds = exists
+      ? bedConfig.hiddenIds.filter(id => id !== idStr)
+      : [...bedConfig.hiddenIds, idStr];
+    const nextCfg = { ...bedConfig, hiddenIds: nextHiddenIds };
+    setBedConfig(nextCfg);
+    saveBedConfig(
+      nextCfg,
+      exists ? 'Ruangan ditampilkan kembali di layar TV.' : 'Ruangan disembunyikan dari layar TV.'
+    );
   };
 
   const handleOpenAddBed = () => {
@@ -4025,9 +4153,12 @@ export default function AdminDashboardView({ hospital, clinics = [], counters = 
 
       {/* TAB: KETERSEDIAAN TEMPAT TIDUR & RUANG RAWAT INAP */}
       {activeTab === 'beds' && (() => {
-        const totalBedsCount = bedsList.reduce((acc, b) => acc + (Number(b.total) || 0), 0);
-        const totalOccCount = bedsList.reduce((acc, b) => acc + (Number(b.occupied) || 0), 0);
-        const totalAvailCount = bedsList.reduce((acc, b) => acc + (Number(b.available) || 0), 0);
+        const isKhanzaMode = bedConfig.source === 'khanza';
+        const visibleBedsForKpi = isKhanzaMode ? bedsList.filter(b => !b.hidden) : bedsList;
+        const hiddenCount = isKhanzaMode ? bedsList.filter(b => b.hidden).length : 0;
+        const totalBedsCount = visibleBedsForKpi.reduce((acc, b) => acc + (Number(b.total) || 0), 0);
+        const totalOccCount = visibleBedsForKpi.reduce((acc, b) => acc + (Number(b.occupied) || 0), 0);
+        const totalAvailCount = visibleBedsForKpi.reduce((acc, b) => acc + (Number(b.available) || 0), 0);
         const currentBor = totalBedsCount > 0 ? ((totalOccCount / totalBedsCount) * 100).toFixed(1) : 0;
 
         const uniqueClasses = Array.from(new Set(bedsList.map(b => b.bedClass).filter(Boolean)));
@@ -4098,26 +4229,220 @@ export default function AdminDashboardView({ hospital, clinics = [], counters = 
                     <ExternalLink size={17} /> Buka Display Versi PHP (Smart TV)
                   </button>
 
+                  {!isKhanzaMode && (
+                    <button
+                      type="button"
+                      onClick={handleOpenAddBed}
+                      className="btn-primary"
+                      style={{
+                        background: '#0d9488',
+                        color: 'white',
+                        padding: '0.75rem 1.2rem',
+                        borderRadius: '10px',
+                        fontWeight: '800',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Plus size={17} /> Tambah Kamar / TT
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Sumber Data Switching Card (Lokal Editable vs SIMRS Khanza API) */}
+            <div className="admin-card" style={{ border: '1px solid #cbd5e1', background: '#f8fafc' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: isKhanzaMode ? '1rem' : '0' }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: '800', color: '#0f172a', fontSize: '0.98rem' }}>
+                    <Database size={18} color="#2563eb" /> Sumber Data Tempat Tidur
+                  </div>
+                  <div style={{ fontSize: '0.82rem', color: '#475569', marginTop: '2px' }}>
+                    {isKhanzaMode
+                      ? `Mode Database SIMRS Khanza aktif (${visibleBedsForKpi.length} tampil, ${hiddenCount} disembunyikan).`
+                      : 'Mode Database Lokal aktif — data dapat ditambah, diubah, dan di-update manual.'}
+                  </div>
+                </div>
+
+                <div style={{ display: 'inline-flex', background: '#e2e8f0', padding: '4px', borderRadius: '10px', gap: '4px' }}>
                   <button
                     type="button"
-                    onClick={handleOpenAddBed}
-                    className="btn-primary"
+                    disabled={bedConfigSaving}
+                    onClick={() => handleSwitchBedSource('local')}
                     style={{
-                      background: '#0d9488',
-                      color: 'white',
-                      padding: '0.75rem 1.2rem',
-                      borderRadius: '10px',
-                      fontWeight: '800',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      cursor: 'pointer'
+                      padding: '7px 14px',
+                      borderRadius: '8px',
+                      border: 'none',
+                      fontWeight: '700',
+                      fontSize: '0.83rem',
+                      cursor: 'pointer',
+                      background: !isKhanzaMode ? '#ffffff' : 'transparent',
+                      color: !isKhanzaMode ? '#0f172a' : '#475569',
+                      boxShadow: !isKhanzaMode ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
                     }}
                   >
-                    <Plus size={17} /> Tambah Kamar / TT
+                    Database Lokal (Editable)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bedConfigSaving}
+                    onClick={() => handleSwitchBedSource('khanza')}
+                    style={{
+                      padding: '7px 14px',
+                      borderRadius: '8px',
+                      border: 'none',
+                      fontWeight: '700',
+                      fontSize: '0.83rem',
+                      cursor: 'pointer',
+                      background: isKhanzaMode ? '#2563eb' : 'transparent',
+                      color: isKhanzaMode ? '#ffffff' : '#475569',
+                      boxShadow: isKhanzaMode ? '0 1px 3px rgba(37,99,235,0.3)' : 'none',
+                    }}
+                  >
+                    Database SIMRS Khanza
                   </button>
                 </div>
               </div>
+
+              {isKhanzaMode && (
+                <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.75rem' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>
+                        Alamat IP / Host DB Khanza
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="192.168.1.10"
+                        value={bedConfig.dbHost}
+                        onChange={(e) => setBedConfig(prev => ({ ...prev, dbHost: e.target.value }))}
+                        style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>
+                        Port MySQL
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="3306"
+                        value={bedConfig.dbPort}
+                        onChange={(e) => setBedConfig(prev => ({ ...prev, dbPort: e.target.value }))}
+                        style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>
+                        Nama Database
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="sik"
+                        value={bedConfig.dbName}
+                        onChange={(e) => setBedConfig(prev => ({ ...prev, dbName: e.target.value }))}
+                        style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>
+                        Username DB
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="khanza_bed"
+                        value={bedConfig.dbUser}
+                        onChange={(e) => setBedConfig(prev => ({ ...prev, dbUser: e.target.value }))}
+                        style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>
+                        Password DB
+                      </label>
+                      <input
+                        type="password"
+                        placeholder="Password database Khanza"
+                        value={bedConfig.dbPassword}
+                        onChange={(e) => setBedConfig(prev => ({ ...prev, dbPassword: e.target.value }))}
+                        style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      disabled={khanzaTesting || !bedConfig.dbHost.trim() || !bedConfig.dbName.trim() || !bedConfig.dbUser.trim()}
+                      onClick={handleTestKhanzaConnection}
+                      style={{
+                        padding: '8px 14px',
+                        borderRadius: '8px',
+                        border: '1px solid #cbd5e1',
+                        background: '#ffffff',
+                        color: '#0f172a',
+                        fontWeight: '700',
+                        fontSize: '0.83rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {khanzaTesting ? 'Menguji...' : 'Tes Koneksi'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bedConfigSaving || !bedConfig.dbHost.trim() || !bedConfig.dbName.trim() || !bedConfig.dbUser.trim()}
+                      onClick={() => saveBedConfig(bedConfig, 'Konfigurasi database Khanza disimpan & disinkronkan.')}
+                      style={{
+                        padding: '8px 16px',
+                        borderRadius: '8px',
+                        border: 'none',
+                        background: '#2563eb',
+                        color: '#ffffff',
+                        fontWeight: '700',
+                        fontSize: '0.83rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {bedConfigSaving ? 'Menyimpan...' : 'Simpan & Sinkronkan'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => fetchBeds(true)}
+                      style={{
+                        padding: '8px 14px',
+                        borderRadius: '8px',
+                        border: '1px solid #cbd5e1',
+                        background: '#ffffff',
+                        color: '#334155',
+                        fontWeight: '700',
+                        fontSize: '0.83rem',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <RefreshCw size={14} /> Refresh Data
+                    </button>
+                  </div>
+
+                  {khanzaStatus && (
+                    <div style={{
+                      padding: '8px 12px',
+                      borderRadius: '8px',
+                      fontSize: '0.83rem',
+                      fontWeight: '600',
+                      background: khanzaStatus.type === 'success' ? '#ecfdf5' : '#fef2f2',
+                      color: khanzaStatus.type === 'success' ? '#15803d' : '#dc2626',
+                      border: `1px solid ${khanzaStatus.type === 'success' ? '#a7f3d0' : '#fecaca'}`,
+                    }}>
+                      {khanzaStatus.message}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* KPI Summary Cards */}
@@ -4129,7 +4454,7 @@ export default function AdminDashboardView({ hospital, clinics = [], counters = 
                 <div className="stat-info">
                   <div className="stat-label">Total Kapasitas TT</div>
                   <div className="stat-value">{totalBedsCount} <span style={{ fontSize: '0.9rem', color: '#64748b' }}>Tempat Tidur</span></div>
-                  <div className="stat-sub">Dari {bedsList.length} ruang perawatan</div>
+                  <div className="stat-sub">Dari {visibleBedsForKpi.length} ruang tampil</div>
                 </div>
               </div>
 
@@ -4238,7 +4563,9 @@ export default function AdminDashboardView({ hospital, clinics = [], counters = 
                   Daftar Ruang & Tempat Tidur ({filteredBedsList.length})
                 </h3>
                 <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                  Gunakan tombol <strong>[-]</strong> dan <strong>[+]</strong> untuk penyesuaian cepat jumlah pasien
+                  {isKhanzaMode
+                    ? <>Klik tombol <strong>Sembunyikan / Tampilkan</strong> untuk memilih ruangan yang tampil di TV</>
+                    : <>Gunakan tombol <strong>[-]</strong> dan <strong>[+]</strong> untuk penyesuaian cepat jumlah pasien</>}
                 </span>
               </div>
 
@@ -4269,15 +4596,28 @@ export default function AdminDashboardView({ hospital, clinics = [], counters = 
                         const occ = Number(bed.occupied) || 0;
                         const avail = Number(bed.available) || 0;
                         const isFull = avail <= 0;
+                        const isHidden = Boolean(bed.hidden);
 
                         return (
-                          <tr key={bed.id}>
+                          <tr key={bed.id} style={isHidden ? { opacity: 0.55, background: '#f8fafc' } : undefined}>
                             <td style={{ fontWeight: '700', color: '#64748b', width: '50px' }}>
                               #{bed.sortOrder || idx + 1}
                             </td>
                             <td>
-                              <div style={{ fontWeight: '800', color: '#0f172a', fontSize: '0.95rem' }}>
-                                {bed.roomName}
+                              <div style={{ fontWeight: '800', color: '#0f172a', fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                <span>{bed.roomName}</span>
+                                {isHidden && (
+                                  <span style={{
+                                    padding: '2px 8px',
+                                    borderRadius: '999px',
+                                    fontSize: '0.7rem',
+                                    fontWeight: '700',
+                                    background: '#e2e8f0',
+                                    color: '#475569'
+                                  }}>
+                                    Disembunyikan
+                                  </span>
+                                )}
                               </div>
                             </td>
                             <td>
@@ -4307,6 +4647,18 @@ export default function AdminDashboardView({ hospital, clinics = [], counters = 
                             </td>
                             <td>
                               {/* Quick Occ Counter */}
+                              {isKhanzaMode ? (
+                                <span style={{
+                                  fontWeight: '900',
+                                  fontSize: '1rem',
+                                  color: '#c2410c',
+                                  background: '#fff7ed',
+                                  padding: '2px 10px',
+                                  borderRadius: '6px'
+                                }}>
+                                  {occ}
+                                </span>
+                              ) : (
                               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                                 <button
                                   type="button"
@@ -4360,9 +4712,22 @@ export default function AdminDashboardView({ hospital, clinics = [], counters = 
                                   <Plus size={12} />
                                 </button>
                               </div>
+                              )}
                             </td>
                             <td>
                               {/* Quick Avail Counter */}
+                              {isKhanzaMode ? (
+                                <span style={{
+                                  fontWeight: '900',
+                                  fontSize: '1rem',
+                                  color: isFull ? '#dc2626' : '#15803d',
+                                  background: isFull ? '#fef2f2' : '#ecfdf5',
+                                  padding: '2px 10px',
+                                  borderRadius: '6px'
+                                }}>
+                                  {avail}
+                                </span>
+                              ) : (
                               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                                 <button
                                   type="button"
@@ -4416,6 +4781,7 @@ export default function AdminDashboardView({ hospital, clinics = [], counters = 
                                   <Plus size={12} />
                                 </button>
                               </div>
+                              )}
                             </td>
                             <td>
                               {isFull ? (
@@ -4449,6 +4815,29 @@ export default function AdminDashboardView({ hospital, clinics = [], counters = 
                               )}
                             </td>
                             <td style={{ textAlign: 'center' }}>
+                              {isKhanzaMode ? (
+                                <button
+                                  type="button"
+                                  disabled={bedConfigSaving}
+                                  onClick={() => handleToggleBedHidden(bed.id)}
+                                  style={{
+                                    background: isHidden ? '#ecfdf5' : '#f1f5f9',
+                                    border: `1px solid ${isHidden ? '#a7f3d0' : '#cbd5e1'}`,
+                                    borderRadius: '6px',
+                                    padding: '5px 10px',
+                                    cursor: 'pointer',
+                                    color: isHidden ? '#15803d' : '#475569',
+                                    fontWeight: '700',
+                                    fontSize: '0.78rem',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '5px',
+                                  }}
+                                  title={isHidden ? 'Tampilkan kembali di layar TV' : 'Sembunyikan dari layar TV'}
+                                >
+                                  {isHidden ? <><Eye size={14} /> Tampilkan</> : <><EyeOff size={14} /> Sembunyikan</>}
+                                </button>
+                              ) : (
                               <div style={{ display: 'inline-flex', gap: '6px' }}>
                                 <button
                                   type="button"
@@ -4481,6 +4870,7 @@ export default function AdminDashboardView({ hospital, clinics = [], counters = 
                                   <Trash2 size={14} />
                                 </button>
                               </div>
+                              )}
                             </td>
                           </tr>
                         );

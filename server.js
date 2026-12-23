@@ -403,13 +403,7 @@ async function getFullState(user = null) {
   const [infoSlides] = await pool.query('SELECT id, tag, icon, title, subtitle, description, sort_order AS sortOrder FROM info_slides ORDER BY sort_order ASC');
   const [clinics] = await pool.query('SELECT id, name, prefix, quota, active, description, sort_order AS sortOrder, schedule_days AS scheduleDays, counter_name AS counterName FROM clinics ORDER BY sort_order ASC, name ASC');
   const [counters] = await pool.query('SELECT id, name, clinic_id AS clinicId FROM counters');
-  const [beds] = await pool.query(
-    `SELECT id, room_name AS roomName, bed_class AS bedClass, 
-            total, occupied, available, gender, 
-            sort_order AS sortOrder, updated_at AS updatedAt 
-     FROM beds 
-     ORDER BY sort_order ASC, room_name ASC`
-  ).catch(() => [[]]);
+  const beds = await getAllBeds().catch(() => []);
 
   const today = getLocalDateStr();
   const [tickets] = await pool.query(
@@ -1132,8 +1126,197 @@ app.post('/api/settings', requireAuth(['ADMIN']), async (req, res) => {
   }
 });
 
-// Helper for beds
-async function getAllBeds() {
+// Helper for beds & Khanza integration
+const DEFAULT_BED_SETTINGS = {
+  source: 'local', // 'local' | 'khanza'
+  dbHost: '',
+  dbPort: '3306',
+  dbName: 'sik',
+  dbUser: '',
+  dbPassword: '',
+  apiUrl: '',
+  apiKey: '',
+  hiddenIds: [],
+};
+
+let khanzaBedsCache = {
+  cacheKey: '',
+  fetchedAt: 0,
+  beds: null,
+};
+
+async function getBedSettings() {
+  try {
+    const [rows] = await pool.query('SELECT bed_settings FROM hospitals LIMIT 1');
+    if (rows.length > 0 && rows[0].bed_settings) {
+      const parsed = typeof rows[0].bed_settings === 'string'
+        ? JSON.parse(rows[0].bed_settings)
+        : rows[0].bed_settings;
+      return {
+        source: parsed.source === 'khanza' ? 'khanza' : 'local',
+        dbHost: typeof parsed.dbHost === 'string' ? parsed.dbHost.trim() : '',
+        dbPort: parsed.dbPort ? String(parsed.dbPort).trim() : '3306',
+        dbName: typeof parsed.dbName === 'string' && parsed.dbName.trim() ? parsed.dbName.trim() : 'sik',
+        dbUser: typeof parsed.dbUser === 'string' ? parsed.dbUser.trim() : '',
+        dbPassword: typeof parsed.dbPassword === 'string' ? parsed.dbPassword : '',
+        apiUrl: typeof parsed.apiUrl === 'string' ? parsed.apiUrl.trim() : '',
+        apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
+        hiddenIds: Array.isArray(parsed.hiddenIds) ? parsed.hiddenIds.map(String) : [],
+      };
+    }
+  } catch (err) {
+    console.warn('getBedSettings warning:', err.message);
+  }
+  return { ...DEFAULT_BED_SETTINGS };
+}
+
+async function saveBedSettings(nextCfg) {
+  const sanitized = {
+    source: nextCfg.source === 'khanza' ? 'khanza' : 'local',
+    dbHost: typeof nextCfg.dbHost === 'string' ? nextCfg.dbHost.trim() : '',
+    dbPort: nextCfg.dbPort ? String(nextCfg.dbPort).trim() : '3306',
+    dbName: typeof nextCfg.dbName === 'string' && nextCfg.dbName.trim() ? nextCfg.dbName.trim() : 'sik',
+    dbUser: typeof nextCfg.dbUser === 'string' ? nextCfg.dbUser.trim() : '',
+    dbPassword: typeof nextCfg.dbPassword === 'string' ? nextCfg.dbPassword : '',
+    apiUrl: typeof nextCfg.apiUrl === 'string' ? nextCfg.apiUrl.trim() : '',
+    apiKey: typeof nextCfg.apiKey === 'string' ? nextCfg.apiKey : '',
+    hiddenIds: Array.isArray(nextCfg.hiddenIds) ? Array.from(new Set(nextCfg.hiddenIds.map(String))) : [],
+  };
+  const jsonStr = JSON.stringify(sanitized);
+  const [rows] = await pool.query('SELECT id FROM hospitals LIMIT 1');
+  if (rows.length > 0) {
+    await pool.query('UPDATE hospitals SET bed_settings = ? WHERE id = ?', [jsonStr, rows[0].id]);
+  } else {
+    await pool.query('INSERT INTO hospitals (name, bed_settings) VALUES (?, ?)', ['RSUD Harapan Sehat', jsonStr]);
+  }
+  khanzaBedsCache = { cacheKey: '', fetchedAt: 0, beds: null };
+  return sanitized;
+}
+
+async function fetchKhanzaBedsFromDb({ dbHost, dbPort = '3306', dbName = 'sik', dbUser, dbPassword = '' }) {
+  if (!dbHost || !dbName || !dbUser) {
+    throw new Error('Alamat IP/Host, Nama Database, dan Username DB Khanza wajib diisi.');
+  }
+  const conn = await mysql.createConnection({
+    host: dbHost,
+    port: parseInt(dbPort, 10) || 3306,
+    user: dbUser,
+    password: dbPassword,
+    database: dbName,
+    connectTimeout: 5000,
+  });
+  try {
+    const [rows] = await conn.query(`
+      SELECT
+        CONCAT(k.kd_bangsal, '::', k.kelas) AS id,
+        k.kd_bangsal AS kdBangsal,
+        b.nm_bangsal AS roomName,
+        k.kelas AS bedClass,
+        COUNT(*) AS total,
+        SUM(CASE WHEN UPPER(k.status) = 'ISI' THEN 1 ELSE 0 END) AS occupied,
+        SUM(CASE WHEN UPPER(k.status) = 'KOSONG' THEN 1 ELSE 0 END) AS available
+      FROM kamar k
+      INNER JOIN bangsal b ON b.kd_bangsal = k.kd_bangsal
+      WHERE k.statusdata = '1'
+      GROUP BY k.kd_bangsal, b.nm_bangsal, k.kelas
+      ORDER BY b.nm_bangsal ASC, k.kelas ASC
+    `);
+    return rows.map((row, idx) => normalizeKhanzaBed(row, idx));
+  } finally {
+    await conn.end().catch(() => {});
+  }
+}
+
+function normalizeKhanzaBed(raw, idx) {
+  const id = String(raw.id || `${raw.kdBangsal || raw.kd_bangsal || 'room'}::${raw.bedClass || raw.kelas || idx}`);
+  const roomName = String(raw.roomName || raw.nm_bangsal || raw.room_name || 'Ruang Rawat').trim();
+  const bedClass = String(raw.bedClass || raw.kelas || raw.bed_class || '-').trim();
+  const occupied = Math.max(0, parseInt(raw.occupied ?? raw.terisi ?? 0, 10) || 0);
+  const available = Math.max(0, parseInt(raw.available ?? raw.tersedia ?? raw.kosong ?? 0, 10) || 0);
+  const parsedTotal = raw.total !== undefined ? parseInt(raw.total, 10) : NaN;
+  const total = Number.isFinite(parsedTotal) ? Math.max(0, parsedTotal) : (occupied + available);
+
+  return {
+    id,
+    roomName,
+    bedClass,
+    total,
+    occupied,
+    available,
+    gender: raw.gender ? String(raw.gender) : 'Semua',
+    sortOrder: raw.sortOrder !== undefined ? Number(raw.sortOrder) : idx + 1,
+    updatedAt: raw.updatedAt || new Date().toISOString(),
+  };
+}
+
+async function fetchKhanzaBedsFromApi(apiUrl, apiKey = '') {
+  if (!apiUrl || !/^https?:\/\//i.test(apiUrl)) {
+    throw new Error('URL API Khanza harus diawali http:// atau https://');
+  }
+  const headers = { Accept: 'application/json' };
+  if (apiKey) {
+    headers['X-API-Key'] = apiKey;
+    headers['Authorization'] = `Bearer ${apiKey}`;
+  }
+  const response = await fetch(apiUrl, {
+    method: 'GET',
+    headers,
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status} dari API Khanza`);
+  }
+  const payload = await response.json();
+  if (payload && payload.success === false) {
+    throw new Error(payload.error || 'API Khanza mengembalikan status gagal');
+  }
+  const rawList = Array.isArray(payload)
+    ? payload
+    : (Array.isArray(payload?.beds) ? payload.beds : (Array.isArray(payload?.data) ? payload.data : null));
+  if (!rawList) {
+    throw new Error('Format respons API Khanza tidak valid (array beds tidak ditemukan)');
+  }
+  return rawList.map((item, idx) => normalizeKhanzaBed(item, idx));
+}
+
+async function getBedsWithMeta({ includeHidden = false, forceRefresh = false } = {}) {
+  const cfg = await getBedSettings();
+  const hasDbConfig = Boolean(cfg.dbHost && cfg.dbName && cfg.dbUser);
+  const hasApiConfig = Boolean(cfg.apiUrl);
+
+  if (cfg.source === 'khanza' && (hasDbConfig || hasApiConfig)) {
+    const cacheKey = hasDbConfig
+      ? `db:${cfg.dbHost}:${cfg.dbPort}:${cfg.dbName}:${cfg.dbUser}`
+      : `api:${cfg.apiUrl}`;
+    const now = Date.now();
+    const cacheValid = !forceRefresh
+      && khanzaBedsCache.beds !== null
+      && khanzaBedsCache.cacheKey === cacheKey
+      && (now - khanzaBedsCache.fetchedAt) < 10000;
+
+    let rawBeds = khanzaBedsCache.beds;
+    let warning = null;
+
+    if (!cacheValid) {
+      try {
+        rawBeds = hasDbConfig
+          ? await fetchKhanzaBedsFromDb(cfg)
+          : await fetchKhanzaBedsFromApi(cfg.apiUrl, cfg.apiKey);
+        khanzaBedsCache = { cacheKey, fetchedAt: now, beds: rawBeds };
+      } catch (err) {
+        warning = err.message;
+        if (!rawBeds || khanzaBedsCache.cacheKey !== cacheKey) {
+          rawBeds = [];
+        }
+      }
+    }
+
+    const hiddenSet = new Set(cfg.hiddenIds);
+    const mapped = rawBeds.map(b => ({ ...b, hidden: hiddenSet.has(String(b.id)) }));
+    const beds = includeHidden ? mapped : mapped.filter(b => !b.hidden);
+    return { beds, source: 'khanza', warning };
+  }
+
   const [beds] = await pool.query(
     `SELECT id, room_name AS roomName, bed_class AS bedClass, 
             total, occupied, available, gender, 
@@ -1141,7 +1324,12 @@ async function getAllBeds() {
      FROM beds 
      ORDER BY sort_order ASC, room_name ASC`
   );
-  return beds;
+  return { beds: beds.map(b => ({ ...b, hidden: false })), source: 'local', warning: null };
+}
+
+async function getAllBeds(options = {}) {
+  const result = await getBedsWithMeta(options);
+  return result.beds;
 }
 
 // REST API Endpoints for Hospital Bed Management (Tempat Tidur)
@@ -1164,11 +1352,81 @@ app.get('/api/favicon', async (req, res) => {
 
 app.get('/api/beds', async (req, res) => {
   try {
-    const beds = await getAllBeds();
-    res.json({ success: true, beds });
+    const includeHidden = req.query.includeHidden === '1' || req.query.includeHidden === 'true';
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const { beds, source, warning } = await getBedsWithMeta({ includeHidden, forceRefresh });
+    res.json({ success: true, source, beds, ...(warning ? { warning } : {}) });
   } catch (err) {
     console.error('REST API /api/beds error:', err);
     res.status(500).json({ success: false, error: 'Gagal mengambil data tempat tidur.' });
+  }
+});
+
+app.get('/api/beds/config', requireAuth(['ADMIN', 'PENDAFTARAN', 'POLIKLINIK', 'OFFICER']), async (req, res) => {
+  try {
+    const cfg = await getBedSettings();
+    const canManage = ['ADMIN', 'PENDAFTARAN'].includes(req.user?.role);
+    res.json({
+      success: true,
+      config: {
+        source: cfg.source,
+        dbHost: cfg.dbHost,
+        dbPort: cfg.dbPort,
+        dbName: cfg.dbName,
+        dbUser: cfg.dbUser,
+        dbPassword: canManage ? cfg.dbPassword : '',
+        apiUrl: cfg.apiUrl,
+        apiKey: canManage ? cfg.apiKey : '',
+        hasApiKey: Boolean(cfg.apiKey),
+        hiddenIds: cfg.hiddenIds,
+      },
+    });
+  } catch (err) {
+    console.error('REST API GET /api/beds/config error:', err);
+    res.status(500).json({ success: false, error: 'Gagal memuat konfigurasi tempat tidur.' });
+  }
+});
+
+app.put('/api/beds/config', requireAuth(['ADMIN', 'PENDAFTARAN']), async (req, res) => {
+  try {
+    const current = await getBedSettings();
+    const { source, dbHost, dbPort, dbName, dbUser, dbPassword, apiUrl, apiKey, hiddenIds } = req.body || {};
+    const nextCfg = await saveBedSettings({
+      source: source !== undefined ? source : current.source,
+      dbHost: dbHost !== undefined ? dbHost : current.dbHost,
+      dbPort: dbPort !== undefined ? dbPort : current.dbPort,
+      dbName: dbName !== undefined ? dbName : current.dbName,
+      dbUser: dbUser !== undefined ? dbUser : current.dbUser,
+      dbPassword: dbPassword !== undefined ? dbPassword : current.dbPassword,
+      apiUrl: apiUrl !== undefined ? apiUrl : current.apiUrl,
+      apiKey: apiKey !== undefined ? apiKey : current.apiKey,
+      hiddenIds: hiddenIds !== undefined ? hiddenIds : current.hiddenIds,
+    });
+
+    const visibleBeds = await getAllBeds({ forceRefresh: true });
+    io.emit('beds_updated', visibleBeds);
+    res.json({ success: true, config: nextCfg, beds: visibleBeds });
+  } catch (err) {
+    console.error('REST API PUT /api/beds/config error:', err);
+    res.status(500).json({ success: false, error: 'Gagal menyimpan konfigurasi sumber data tempat tidur.' });
+  }
+});
+
+app.post('/api/beds/test-khanza', requireAuth(['ADMIN', 'PENDAFTARAN']), async (req, res) => {
+  try {
+    const { dbHost, dbPort, dbName, dbUser, dbPassword, apiUrl, apiKey } = req.body || {};
+    const beds = dbHost
+      ? await fetchKhanzaBedsFromDb({
+          dbHost: String(dbHost || '').trim(),
+          dbPort: String(dbPort || '3306').trim(),
+          dbName: String(dbName || 'sik').trim(),
+          dbUser: String(dbUser || '').trim(),
+          dbPassword: String(dbPassword || ''),
+        })
+      : await fetchKhanzaBedsFromApi(String(apiUrl || '').trim(), String(apiKey || ''));
+    res.json({ success: true, count: beds.length, beds });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message || 'Gagal terhubung ke database Khanza.' });
   }
 });
 

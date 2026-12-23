@@ -75,9 +75,20 @@ try {
         PDO::ATTR_TIMEOUT => 3,
     ));
 
-    $stmtHosp = $pdo->query('SELECT name, tagline, running_text, logo, print_settings FROM hospitals LIMIT 1');
+    $bedSource = 'local';
+    try {
+        $stmtHosp = $pdo->query('SELECT name, tagline, running_text, logo, print_settings, bed_settings FROM hospitals LIMIT 1');
+    } catch (Exception $colErr) {
+        $stmtHosp = $pdo->query('SELECT name, tagline, running_text, logo, print_settings FROM hospitals LIMIT 1');
+    }
     $hospRow = $stmtHosp ? $stmtHosp->fetch() : false;
     if ($hospRow) {
+        if (!empty($hospRow['bed_settings'])) {
+            $bs = json_decode($hospRow['bed_settings'], true);
+            if (is_array($bs) && isset($bs['source']) && $bs['source'] === 'khanza') {
+                $bedSource = 'khanza';
+            }
+        }
         if (!empty($hospRow['name'])) $hospital['name'] = $hospRow['name'];
         if (!empty($hospRow['tagline'])) $hospital['tagline'] = $hospRow['tagline'];
         if (!empty($hospRow['running_text'])) $hospital['runningText'] = $hospRow['running_text'];
@@ -126,13 +137,29 @@ try {
         exit;
     }
 
-    $stmtBeds = $pdo->query(
-        'SELECT id, room_name AS roomName, bed_class AS bedClass, total, occupied, available, gender, sort_order AS sortOrder, updated_at AS updatedAt
-         FROM beds
-         ORDER BY sort_order ASC, room_name ASC'
-    );
-    if ($stmtBeds) {
-        $beds = $stmtBeds->fetchAll();
+    if ($bedSource === 'khanza') {
+        $apiPort = !empty($env['PORT']) ? $env['PORT'] : '3000';
+        $ctx = stream_context_create(array('http' => array('timeout' => 5)));
+        $apiResp = @file_get_contents('http://127.0.0.1:' . $apiPort . '/api/beds', false, $ctx);
+        if ($apiResp !== false) {
+            $decoded = json_decode($apiResp, true);
+            if (is_array($decoded) && !empty($decoded['success']) && isset($decoded['beds'])) {
+                $beds = $decoded['beds'];
+            } else {
+                $dataError = 'Gagal memuat data tempat tidur Khanza dari API.';
+            }
+        } else {
+            $dataError = 'Server API AntreanRS (port ' . $apiPort . ') tidak dapat dihubungi untuk mode Khanza.';
+        }
+    } else {
+        $stmtBeds = $pdo->query(
+            'SELECT id, room_name AS roomName, bed_class AS bedClass, total, occupied, available, gender, sort_order AS sortOrder, updated_at AS updatedAt
+             FROM beds
+             ORDER BY sort_order ASC, room_name ASC'
+        );
+        if ($stmtBeds) {
+            $beds = $stmtBeds->fetchAll();
+        }
     }
 } catch (Exception $e) {
     if (isset($_GET['favicon'])) {

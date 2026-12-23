@@ -44,6 +44,7 @@ export async function initDatabase() {
         running_text TEXT,
         logo LONGTEXT,
         print_settings LONGTEXT,
+        bed_settings LONGTEXT,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
       );
 
@@ -192,9 +193,12 @@ export async function initDatabase() {
       await pool.query('ALTER TABLE users ADD COLUMN assigned_kiosk_clinic_ids TEXT DEFAULT NULL');
     } catch {}
 
-    // Auto-migrate hospitals display_settings column
+    // Auto-migrate hospitals display_settings & bed_settings columns
     try {
       await pool.query('ALTER TABLE hospitals ADD COLUMN display_settings TEXT');
+    } catch {}
+    try {
+      await pool.query('ALTER TABLE hospitals ADD COLUMN bed_settings LONGTEXT');
     } catch {}
 
     // Auto-migrate videos duration & sort_order & volume column
